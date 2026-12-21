@@ -12,6 +12,9 @@
 #include <cstring> //strlen
 #include <cstdio>
 #include "hardware/spi.h"
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+#include "hardware/dma.h"
+#endif
 #include <vector>
 #include "displaylib_16_Font.hpp"
 #include "displaylib_16_Print.hpp"
@@ -25,6 +28,14 @@
 // default is off
 //#define dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 // ================================================================
+// ===== USER OPTION 3 turns on doubleBuffer mode if commented in =
+// default is off
+//#define dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+// ================================================================
+
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	#define dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
+#endif
 
 /*!
 	@brief Class to handle fonts and graphics of ST7735 display
@@ -34,7 +45,7 @@ class displaylib_16_graphics :public display_Fonts, public Print
 
 public:
 	displaylib_16_graphics();
-	~displaylib_16_graphics(){};
+	~displaylib_16_graphics();
 
 	// Enums
 	/*! @brief 16-bit color definitions (RGB565 format).*/
@@ -205,6 +216,10 @@ private:
 	bool _textCharPixelOrBuffer = false;  /**< Text character is drawn by buffer(false) or pixel(true) */
 #ifdef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 	std::vector <uint8_t> _screenBuffer; /**< Buffer for screen*/
+#endif
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	std::vector<uint8_t> _frontBuffer;	/**< Buffer for transmit*/
+	uint dma_tx;						/**< DMA channel for transmit*/
 #endif
 };
 

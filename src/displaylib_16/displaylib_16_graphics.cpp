@@ -9,7 +9,17 @@
 /*!
 	@brief Construct a new  graphics object
  */
-displaylib_16_graphics::displaylib_16_graphics() {}
+displaylib_16_graphics::displaylib_16_graphics() {
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	dma_tx = dma_claim_unused_channel(true);
+#endif
+}
+
+displaylib_16_graphics::~displaylib_16_graphics() {
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	dma_channel_unclaim(dma_tx);
+#endif
+}
 
 /*!
 	@brief Draw a pixel to screen
@@ -1961,6 +1971,7 @@ float displaylib_16_graphics::sineFromDegrees(float angle)
 #endif
 
 //***************** Buffer mode functions *****************//
+
 #ifdef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 /*!
 	@brief Allocates memory for the screen buffer based on display resolution.
@@ -1983,6 +1994,21 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::setBuffer(void)
 	{
 		printf("Buffer size set: %zu bytes\n", _screenBuffer.size());
 	}
+
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	// Allocate memory for the second buffer
+	_frontBuffer.resize(_width * _height * 2);
+	if (_frontBuffer.empty())
+	{
+		fprintf(stderr, "Error: setBuffer: Memory allocation failed\n");
+		return DisLib16::MemoryAError;
+	}
+	if(DisLib16::isDebugMode())
+	{
+		printf("Buffer size set: %zu bytes\n", _frontBuffer.size());
+	}
+#endif
+
 	return DisLib16::Success;
 }
 
@@ -2011,6 +2037,69 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::clearBuffer(uint16_t color)
 	return DisLib16::Success;
 }
 
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+/*!
+	@brief Writes the contents of the screen buffer to the display.
+		This function assumes the buffer has already been allocated and filled.
+		It sets the address window for the entire screen and writes the buffer data.
+	@param bufferMode If 0(default), writes the entire buffer at once; otherwise, writes row by row.
+			Row-by-row writing is used by displays like SSD1331 that require it.
+	@return DisLib16::Success on completion.
+			DisLib16::BufferEmpty if the buffer is empty.
+*/
+DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
+{
+	if (_screenBuffer.empty())
+	{
+		fprintf(stderr, "Error: writeBuffer: Screen Buffer is empty\n");
+		return DisLib16::BufferEmpty;
+	}
+	if (_frontBuffer.empty())
+	{
+		fprintf(stderr, "Error: writeBuffer: Front Buffer is empty\n");
+		return DisLib16::BufferEmpty;
+	}
+
+	dma_channel_wait_for_finish_blocking(dma_tx);
+	while (spi_is_busy(_pspiInterface)) {
+        tight_loop_contents();
+    }
+	DISPLAY_CS_SetHigh;
+
+	std::swap(_screenBuffer, _frontBuffer);  // O(1) pointer swap, no copy
+	if (bufferMode == 0){
+		//  write the entire buffer at once, default mode
+		setAddrWindow(0, 0, _width-1 , _height);
+		
+		DISPLAY_DC_SetHigh;
+		DISPLAY_CS_SetLow;
+		if (_hardwareSPI == false)	// Fallback to SW
+		{
+			for (uint32_t i = 0; i < _frontBuffer.size(); i++)
+			{
+				spiWriteSoftware(_frontBuffer.data()[i]);
+			}
+		}
+		else
+		{
+			dma_channel_config c = dma_channel_get_default_config(dma_tx);
+			channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
+			channel_config_set_dreq(&c, spi_get_dreq(_pspiInterface, true));
+			dma_channel_configure(dma_tx, &c, &spi_get_hw(_pspiInterface)->dr, _frontBuffer.data(), _frontBuffer.size(), true);
+		}
+
+	} else {
+		// Write the buffer row by row
+		for (uint16_t row = 0; row < _height; ++row)
+		{
+			setAddrWindow(0, row, _width - 1, row);
+			const uint8_t* rowPtr = _frontBuffer.data() + row * _width * 2;
+			spiWriteDataBuffer(const_cast<uint8_t*>(rowPtr), _width * 2);
+		}
+	}
+	return DisLib16::Success;
+}
+#else
 /*!
 	@brief Writes the contents of the screen buffer to the display.
 		This function assumes the buffer has already been allocated and filled.
@@ -2042,6 +2131,7 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
 	}
 	return DisLib16::Success;
 }
+#endif
 
 /*!
 	@brief Destroys the screen buffer by resizing it to zero.
@@ -2058,11 +2148,24 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::destroyBuffer(void)
 		if (DisLib16::isDebugMode()){
 			printf("Buffer has been successfully destroyed.\n");
 		}
-		return DisLib16::Success;
 	}else {
-			fprintf(stderr, "Error: destroyBuffer : Buffer annihilation failed.\n");
+		fprintf(stderr, "Error: destroyBuffer : Buffer annihilation failed.\n");
 		return DisLib16::MemoryAError;
 	}
+	
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	_frontBuffer.resize(0);
+	if (_frontBuffer.size() == 0)
+	{
+		if (DisLib16::isDebugMode()){
+			printf("Buffer has been successfully destroyed.\n");
+		}
+	}else {
+		fprintf(stderr, "Error: destroyBuffer : Buffer annihilation failed.\n");
+		return DisLib16::MemoryAError;
+	}
+#endif
+
 	return DisLib16::Success;
 }
 #endif
