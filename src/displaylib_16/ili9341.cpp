@@ -151,6 +151,7 @@ void  ILI9341_TFT::HighFreqDelaySet(uint16_t CommDelay){_SWSPIGPIODelay = CommDe
 */
 void  ILI9341_TFT::PowerDown(void)
 {
+	waitBuffer();
 	if (_resetPinOn == true)
 	{
 		DISPLAY_RST_SetLow;
@@ -421,6 +422,7 @@ void ILI9341_TFT::ResetPin()
 uint8_t ILI9341_TFT::readDiagByte(ILI9341_ReadRegister_e reg, uint8_t index) {
 	uint8_t result = 0;
 	uint8_t spiData ;
+	waitBuffer();
 	if (_hardwareSPI) {
 		DISPLAY_CS_SetLow;
 		// 1) Set read index/preamble

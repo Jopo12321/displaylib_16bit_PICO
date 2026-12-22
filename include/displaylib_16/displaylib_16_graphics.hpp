@@ -12,9 +12,6 @@
 #include <cstring> //strlen
 #include <cstdio>
 #include "hardware/spi.h"
-#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
-#include "hardware/dma.h"
-#endif
 #include <vector>
 #include "displaylib_16_Font.hpp"
 #include "displaylib_16_Print.hpp"
@@ -29,12 +26,15 @@
 //#define dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 // ================================================================
 // ===== USER OPTION 3 turns on doubleBuffer mode if commented in =
-// default is off
+// default is off, turns on USER OPTION 2 automatically
 //#define dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
 // ================================================================
 
 #ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
-	#define dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
+#include "hardware/dma.h"
+#ifndef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
+#define dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
+#endif
 #endif
 
 /*!
@@ -46,6 +46,11 @@ class displaylib_16_graphics :public display_Fonts, public Print
 public:
 	displaylib_16_graphics();
 	~displaylib_16_graphics();
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	// Object owns a DMA channel, so it must not be copied
+	displaylib_16_graphics(const displaylib_16_graphics&) = delete;
+	displaylib_16_graphics& operator=(const displaylib_16_graphics&) = delete;
+#endif
 
 	// Enums
 	/*! @brief 16-bit color definitions (RGB565 format).*/
@@ -111,6 +116,9 @@ public:
 	DisLib16::Ret_Codes_e writeBuffer(uint8_t bufferMode = 0);
 	DisLib16::Ret_Codes_e destroyBuffer(void);
 #endif 
+	// Available in all modes, only have an effect in double buffer mode
+	bool isBufferBusy(void) const;
+	void waitBuffer(void);
 	// Screen functions
 	/*! @brief define in the sub class */
 	virtual void setAddrWindow(uint16_t, uint16_t, uint16_t, uint16_t) = 0;
@@ -218,8 +226,9 @@ private:
 	std::vector <uint8_t> _screenBuffer; /**< Buffer for screen*/
 #endif
 #ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
-	std::vector<uint8_t> _frontBuffer;	/**< Buffer for transmit*/
-	uint dma_tx;						/**< DMA channel for transmit*/
+	std::vector <uint8_t> _frontBuffer; /**< Buffer being sent to the display*/
+	int _dmaChannel = -1;               /**< DMA channel for transmit, -1 if none is claimed*/
+	bool _dmaActive = false;            /**< True from DMA start until waitBuffer has released the bus*/
 #endif
 };
 

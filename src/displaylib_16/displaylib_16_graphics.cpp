@@ -9,15 +9,16 @@
 /*!
 	@brief Construct a new  graphics object
  */
-displaylib_16_graphics::displaylib_16_graphics() {
-#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
-	dma_tx = dma_claim_unused_channel(true);
-#endif
-}
+displaylib_16_graphics::displaylib_16_graphics() {}
 
-displaylib_16_graphics::~displaylib_16_graphics() {
+/*!
+	@brief Destroy the graphics object
+	@note In double buffer mode, waits for a running transfer and frees the DMA channel.
+ */
+displaylib_16_graphics::~displaylib_16_graphics()
+{
 #ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
-	dma_channel_unclaim(dma_tx);
+	destroyBuffer();
 #endif
 }
 
@@ -1135,6 +1136,7 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawSpriteData(uint16_t x, uint16_
 */
 void displaylib_16_graphics::writeCommand(uint8_t command)
 {
+	waitBuffer();
 	DISPLAY_DC_SetLow;
 	DISPLAY_CS_SetLow;
 	spiWrite(command);
@@ -1147,6 +1149,7 @@ void displaylib_16_graphics::writeCommand(uint8_t command)
 */
 void displaylib_16_graphics ::writeData(uint8_t dataByte)
 {
+	waitBuffer();
 	DISPLAY_DC_SetHigh;
 	DISPLAY_CS_SetLow;
 	spiWrite(dataByte);
@@ -1221,6 +1224,7 @@ void displaylib_16_graphics::spiWriteSoftware(uint8_t spiData)
 */
 void displaylib_16_graphics::spiWriteDataBuffer(uint8_t *spiData, uint32_t len)
 {
+	waitBuffer();
 	DISPLAY_DC_SetHigh;
 	DISPLAY_CS_SetLow;
 	if (_hardwareSPI == false)
@@ -1972,6 +1976,44 @@ float displaylib_16_graphics::sineFromDegrees(float angle)
 
 //***************** Buffer mode functions *****************//
 
+/*!
+	@brief Check if a buffer is still being sent to the display by DMA.
+	@return true while the transfer is running, always false if double buffer mode is off.
+	@note Does not release the CS line when the transfer is over, see waitBuffer().
+*/
+bool displaylib_16_graphics::isBufferBusy(void) const
+{
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	return _dmaActive && (dma_channel_is_busy(_dmaChannel) || spi_is_busy(_pspiInterface));
+#else
+	return false;
+#endif
+}
+
+/*!
+	@brief Wait until a running DMA transfer is over, then release the SPI bus (CS high).
+		Returns at once if there is no transfer or if double buffer mode is off.
+	@note The library calls this before every SPI write, so it is not needed before drawing.
+		Call it before the SPI bus is used by another device or the display is initialised again.
+*/
+void displaylib_16_graphics::waitBuffer(void)
+{
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	if (!_dmaActive)
+		return;
+	dma_channel_wait_for_finish_blocking(_dmaChannel);
+	// DMA is over when the last byte is in the SPI FIFO, not when it is on the wire
+	while (spi_is_busy(_pspiInterface))
+		tight_loop_contents();
+	// Received data was not read during the transfer: empty the RX FIFO and clear the overrun
+	while (spi_is_readable(_pspiInterface))
+		(void)spi_get_hw(_pspiInterface)->dr;
+	spi_get_hw(_pspiInterface)->icr = SPI_SSPICR_RORIC_BITS;
+	_dmaActive = false;
+	DISPLAY_CS_SetHigh;
+#endif
+}
+
 #ifdef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 /*!
 	@brief Allocates memory for the screen buffer based on display resolution.
@@ -1980,9 +2022,12 @@ float displaylib_16_graphics::sineFromDegrees(float angle)
 		In debug mode, it prints the allocated buffer size.
 	@return DisLib16::Success on successful allocation,
 			DisLib16::MemoryAError if allocation fails.
+	@note In double buffer mode, allocates a second buffer of the same size and, for hardware SPI,
+		claims a DMA channel. If no channel is free, writeBuffer() uses blocking writes instead.
 */
 DisLib16::Ret_Codes_e displaylib_16_graphics::setBuffer(void)
 {
+	waitBuffer();
 	// Allocate memory for the buffer
 	_screenBuffer.resize(_width * _height * 2);
 	if (_screenBuffer.empty())
@@ -1994,21 +2039,21 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::setBuffer(void)
 	{
 		printf("Buffer size set: %zu bytes\n", _screenBuffer.size());
 	}
-
 #ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
 	// Allocate memory for the second buffer
-	_frontBuffer.resize(_width * _height * 2);
+	_frontBuffer.resize(_screenBuffer.size());
 	if (_frontBuffer.empty())
 	{
-		fprintf(stderr, "Error: setBuffer: Memory allocation failed\n");
+		fprintf(stderr, "Error: setBuffer: Second buffer memory allocation failed\n");
 		return DisLib16::MemoryAError;
 	}
-	if(DisLib16::isDebugMode())
+	if (_hardwareSPI && _dmaChannel < 0)
 	{
-		printf("Buffer size set: %zu bytes\n", _frontBuffer.size());
+		_dmaChannel = dma_claim_unused_channel(false);
+		if (_dmaChannel < 0)
+			fprintf(stderr, "Error: setBuffer: No free DMA channel, using blocking writes\n");
 	}
 #endif
-
 	return DisLib16::Success;
 }
 
@@ -2037,7 +2082,6 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::clearBuffer(uint16_t color)
 	return DisLib16::Success;
 }
 
-#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
 /*!
 	@brief Writes the contents of the screen buffer to the display.
 		This function assumes the buffer has already been allocated and filled.
@@ -2046,68 +2090,9 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::clearBuffer(uint16_t color)
 			Row-by-row writing is used by displays like SSD1331 that require it.
 	@return DisLib16::Success on completion.
 			DisLib16::BufferEmpty if the buffer is empty.
-*/
-DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
-{
-	if (_screenBuffer.empty())
-	{
-		fprintf(stderr, "Error: writeBuffer: Screen Buffer is empty\n");
-		return DisLib16::BufferEmpty;
-	}
-	if (_frontBuffer.empty())
-	{
-		fprintf(stderr, "Error: writeBuffer: Front Buffer is empty\n");
-		return DisLib16::BufferEmpty;
-	}
-
-	dma_channel_wait_for_finish_blocking(dma_tx);
-	while (spi_is_busy(_pspiInterface)) {
-        tight_loop_contents();
-    }
-	DISPLAY_CS_SetHigh;
-
-	std::swap(_screenBuffer, _frontBuffer);  // O(1) pointer swap, no copy
-	if (bufferMode == 0){
-		//  write the entire buffer at once, default mode
-		setAddrWindow(0, 0, _width-1 , _height);
-		
-		DISPLAY_DC_SetHigh;
-		DISPLAY_CS_SetLow;
-		if (_hardwareSPI == false)	// Fallback to SW
-		{
-			for (uint32_t i = 0; i < _frontBuffer.size(); i++)
-			{
-				spiWriteSoftware(_frontBuffer.data()[i]);
-			}
-		}
-		else
-		{
-			dma_channel_config c = dma_channel_get_default_config(dma_tx);
-			channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
-			channel_config_set_dreq(&c, spi_get_dreq(_pspiInterface, true));
-			dma_channel_configure(dma_tx, &c, &spi_get_hw(_pspiInterface)->dr, _frontBuffer.data(), _frontBuffer.size(), true);
-		}
-
-	} else {
-		// Write the buffer row by row
-		for (uint16_t row = 0; row < _height; ++row)
-		{
-			setAddrWindow(0, row, _width - 1, row);
-			const uint8_t* rowPtr = _frontBuffer.data() + row * _width * 2;
-			spiWriteDataBuffer(const_cast<uint8_t*>(rowPtr), _width * 2);
-		}
-	}
-	return DisLib16::Success;
-}
-#else
-/*!
-	@brief Writes the contents of the screen buffer to the display.
-		This function assumes the buffer has already been allocated and filled.
-		It sets the address window for the entire screen and writes the buffer data.
-	@param bufferMode If 0(default), writes the entire buffer at once; otherwise, writes row by row.
-			Row-by-row writing is used by displays like SSD1331 that require it.
-	@return DisLib16::Success on completion.
-			DisLib16::BufferEmpty if the buffer is empty.
+	@note In double buffer mode the buffers are swapped. With hardware SPI and bufferMode 0 the
+		function then returns while DMA sends the data. The new screen buffer holds an older
+		frame, so the whole frame must be drawn again before the next call.
 */
 DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
 {
@@ -2116,22 +2101,46 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
 		fprintf(stderr, "Error: writeBuffer: Buffer is empty\n");
 		return DisLib16::BufferEmpty;
 	}
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	if (_frontBuffer.empty())
+	{
+		fprintf(stderr, "Error: writeBuffer: Second buffer is empty\n");
+		return DisLib16::BufferEmpty;
+	}
+	waitBuffer(); // the front buffer may still be in use by DMA
+	std::swap(_screenBuffer, _frontBuffer); // swaps pointers, no data is copied
+	std::vector <uint8_t>& sendBuffer = _frontBuffer;
+#else
+	std::vector <uint8_t>& sendBuffer = _screenBuffer;
+#endif
 	if (bufferMode == 0){
 		//  write the entire buffer at once, default mode
 		setAddrWindow(0, 0, _width-1 , _height);
-		spiWriteDataBuffer(const_cast<uint8_t *>(_screenBuffer.data()),_screenBuffer.size());
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+		if (_hardwareSPI && _dmaChannel >= 0)
+		{
+			dma_channel_config config = dma_channel_get_default_config(_dmaChannel);
+			channel_config_set_transfer_data_size(&config, DMA_SIZE_8);
+			channel_config_set_dreq(&config, spi_get_dreq(_pspiInterface, true));
+			DISPLAY_DC_SetHigh;
+			DISPLAY_CS_SetLow; // stays low until waitBuffer()
+			_dmaActive = true;
+			dma_channel_configure(_dmaChannel, &config, &spi_get_hw(_pspiInterface)->dr, sendBuffer.data(), sendBuffer.size(), true);
+			return DisLib16::Success;
+		}
+#endif
+		spiWriteDataBuffer(sendBuffer.data(), sendBuffer.size());
 	} else {
 		// Write the buffer row by row
 		for (uint16_t row = 0; row < _height; ++row)
 		{
 			setAddrWindow(0, row, _width - 1, row);
-			const uint8_t* rowPtr = _screenBuffer.data() + row * _width * 2;
+			const uint8_t* rowPtr = sendBuffer.data() + row * _width * 2;
 			spiWriteDataBuffer(const_cast<uint8_t*>(rowPtr), _width * 2);
 		}
 	}
 	return DisLib16::Success;
 }
-#endif
 
 /*!
 	@brief Destroys the screen buffer by resizing it to zero.
@@ -2139,33 +2148,32 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
 		successfully destroyed and prints debug information.
 	@return DisLib16::Success on successful destruction,
 			DisLib16::MemoryAError if destruction fails.
+	@note In double buffer mode, waits for a running transfer, then also frees the second buffer
+		and the DMA channel.
 */
 DisLib16::Ret_Codes_e displaylib_16_graphics::destroyBuffer(void)
 {
+#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
+	waitBuffer();
+	if (_dmaChannel >= 0)
+	{
+		dma_channel_cleanup(_dmaChannel);
+		dma_channel_unclaim(_dmaChannel);
+		_dmaChannel = -1;
+	}
+	std::vector <uint8_t>().swap(_frontBuffer); // resize(0) would keep the memory
+#endif
 	_screenBuffer.resize(0);
 	if (_screenBuffer.size() == 0)
 	{
 		if (DisLib16::isDebugMode()){
 			printf("Buffer has been successfully destroyed.\n");
 		}
+		return DisLib16::Success;
 	}else {
-		fprintf(stderr, "Error: destroyBuffer : Buffer annihilation failed.\n");
+			fprintf(stderr, "Error: destroyBuffer : Buffer annihilation failed.\n");
 		return DisLib16::MemoryAError;
 	}
-	
-#ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
-	_frontBuffer.resize(0);
-	if (_frontBuffer.size() == 0)
-	{
-		if (DisLib16::isDebugMode()){
-			printf("Buffer has been successfully destroyed.\n");
-		}
-	}else {
-		fprintf(stderr, "Error: destroyBuffer : Buffer annihilation failed.\n");
-		return DisLib16::MemoryAError;
-	}
-#endif
-
 	return DisLib16::Success;
 }
 #endif
