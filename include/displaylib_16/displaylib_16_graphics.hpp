@@ -128,13 +128,13 @@ public:
 	void drawPixel(uint16_t, uint16_t, uint16_t);
 	// Graphics functions
 	void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
-	void drawFastVLine(uint16_t x, uint16_t y, uint16_t h, uint16_t color);
-	void drawFastHLine(uint16_t x, uint16_t y, uint16_t w, uint16_t color);
-	void drawRectWH(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
+	void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color);
+	void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color);
+	void drawRectWH(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
 	DisLib16::Ret_Codes_e fillRectBuffer(uint16_t, uint16_t, uint16_t, uint16_t, uint16_t);
-	void fillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
-	void drawRoundRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t r, uint16_t color);
-	void fillRoundRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t r, uint16_t color);
+	void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
+	void drawRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, uint16_t color);
+	void fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, uint16_t color);
 	void drawCircle(int16_t x0, int16_t y0, int16_t r, uint16_t color);
 	void fillCircle(int16_t x0, int16_t y0, int16_t r, uint16_t color);
 	void drawTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2, uint16_t color);
@@ -147,7 +147,7 @@ public:
 	void fillQuadrilateral(int16_t x0, int16_t y0,int16_t x1, int16_t y1, int16_t x2, int16_t y2, int16_t x3, int16_t y3, uint16_t color);
 	DisLib16::Ret_Codes_e  drawPolygon(int16_t x, int16_t y, uint8_t sides, int16_t diameter, float rotation, bool fill , uint16_t color);
 	void drawLineAngle(int16_t x, int16_t y, int angle, uint8_t start, uint8_t length, int offset, uint16_t color);
-	void drawArc(uint16_t cx, uint16_t cy, uint16_t radius, uint16_t thickness, float startAngle, float endAngle, uint16_t color);
+	void drawArc(int16_t cx, int16_t cy, uint16_t radius, uint16_t thickness, float startAngle, float endAngle, uint16_t color);
 	float getArcAngleMax() const;
 	void setArcAngleMax(float arcAngleMax);
 	int getArcAngleOffset() const;
@@ -164,10 +164,10 @@ public:
 	bool getTextCharPixelOrBuffer() const;
 	// Bitmap functions
 	DisLib16::Ret_Codes_e drawBitmap(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t col, uint16_t bgcol, const std::span<const uint8_t> data);
-	DisLib16::Ret_Codes_e drawBitmap4Data(uint16_t x, uint16_t y, const std::span<const uint8_t> data, uint16_t w, uint16_t h);
-	DisLib16::Ret_Codes_e drawBitmap8Data(uint16_t x, uint16_t y, const std::span<const uint8_t> data, uint16_t w, uint16_t h);
-	DisLib16::Ret_Codes_e drawBitmap16Data(uint16_t x, uint16_t y, const std::span<const uint8_t> data, uint16_t w, uint16_t h);
-	DisLib16::Ret_Codes_e drawSpriteData(uint16_t x, uint16_t y, const std::span<const uint8_t> data, uint16_t w, uint16_t h, uint16_t bgColor, bool printBg);
+	DisLib16::Ret_Codes_e drawBitmap4Data(int16_t x, int16_t y, const std::span<const uint8_t> data, int16_t w, int16_t h);
+	DisLib16::Ret_Codes_e drawBitmap8Data(int16_t x, int16_t y, const std::span<const uint8_t> data, int16_t w, int16_t h);
+	DisLib16::Ret_Codes_e drawBitmap16Data(int16_t x, int16_t y, const std::span<const uint8_t> data, int16_t w, int16_t h);
+	DisLib16::Ret_Codes_e drawSpriteData(int16_t x, int16_t y, const std::span<const uint8_t> data, int16_t w, int16_t h, uint16_t bgColor, bool printBg);
 protected:
 	// SPI functions & variables
 	void writeCommand(uint8_t);
@@ -215,7 +215,7 @@ private:
 	void fillCircleHelper(int16_t x0, int16_t y0, int16_t r, uint8_t cornername, int16_t delta, uint16_t color);
 #ifdef dislib16_ADVANCED_GRAPHICS_ENABLE
 	void ellipseHelper(uint16_t cx, uint16_t cy, uint16_t x, uint16_t y, uint16_t color);
-	void drawArcHelper(uint16_t cx, uint16_t cy, uint16_t radius, uint16_t thickness, float start, float end, uint16_t color);
+	void drawArcHelper(int16_t cx, int16_t cy, uint16_t radius, uint16_t thickness, float start, float end, uint16_t color);
 	float sineFromDegrees(float angle);
 	float cosineFromDegrees(float angle);
 	float _arcAngleMax = 360.0f; /**< Maximum angle of Arc , used by drawArc*/

@@ -5,6 +5,49 @@
 */
 
 #include "../../include/displaylib_16/displaylib_16_graphics.hpp"
+#include <array>
+
+namespace
+{
+/*!
+	@brief Clip one axis of a shape or bitmap to the screen.
+	@param pos start position, moved to 0 if it is negative
+	@param len length, reduced to the visible part
+	@param limit screen size on this axis
+	@param skip set to the number of pixels removed from the start
+	@return false if nothing is visible, pos and len are then unchanged
+*/
+bool clipAxis(int16_t &pos, int16_t &len, uint16_t limit, int32_t &skip)
+{
+	int32_t start = pos;
+	int32_t end = start + len;
+	skip = 0;
+	if (start < 0)
+	{
+		skip = -start;
+		start = 0;
+	}
+	if (end > limit)
+		end = limit;
+	if (start >= end)
+		return false;
+	pos = static_cast<int16_t>(start);
+	len = static_cast<int16_t>(end - start);
+	return true;
+}
+
+/*!
+	@brief Report a bitmap that is completely off screen, prints only in debug mode
+	@param name name of the calling function
+	@return DisLib16::BitmapScreenBounds
+*/
+DisLib16::Ret_Codes_e bitmapOffScreen(const char *name)
+{
+	if (DisLib16::isDebugMode())
+		printf("Error %s: Out of screen bounds\r\n", name);
+	return DisLib16::BitmapScreenBounds;
+}
+} // namespace
 
 /*!
 	@brief Construct a new  graphics object
@@ -120,18 +163,19 @@ void displaylib_16_graphics ::fillScreen(uint16_t color)
 	@param h The height of the line
 	@param color The color of the line 565 16 Bit color
 */
-void displaylib_16_graphics ::drawFastVLine(uint16_t x, uint16_t y, uint16_t h, uint16_t color)
+void displaylib_16_graphics ::drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color)
 {
-
-	if ((x >= _width) || (y >= _height))
+	int32_t skip;
+	if ((x < 0) || (x >= _width) || !clipAxis(y, h, _height, skip))
 		return;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
 
 #ifdef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
-	for (uint16_t i = 0; i < h; i++)
+	size_t index = (static_cast<size_t>(y) * _width + x) * 2;
+	for (int16_t i = 0; i < h; i++)
 	{
-		drawPixel(x, y + i, color);
+		_screenBuffer[index] = (uint8_t)(color >> 8);
+		_screenBuffer[index + 1] = (uint8_t)(color & 0xFF);
+		index += _width * 2;
 	}
 #else
 	uint8_t hi, lo;
@@ -157,17 +201,17 @@ void displaylib_16_graphics ::drawFastVLine(uint16_t x, uint16_t y, uint16_t h, 
 	@param w The width of the line
 	@param color The color of the line 565 16 Bit color
 */
-void displaylib_16_graphics ::drawFastHLine(uint16_t x, uint16_t y, uint16_t w, uint16_t color)
+void displaylib_16_graphics ::drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color)
 {
-	
-	if ((x >= _width) || (y >= _height))
+	int32_t skip;
+	if ((y < 0) || (y >= _height) || !clipAxis(x, w, _width, skip))
 		return;
-	if ((x + w - 1) >= _width)
-		w = _width - x;
 #ifdef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
-	for (uint16_t i = 0; i < w; i++)
+	size_t index = (static_cast<size_t>(y) * _width + x) * 2;
+	for (int16_t i = 0; i < w; i++)
 	{
-		drawPixel(x+i, y, color);
+		_screenBuffer[index++] = (uint8_t)(color >> 8);
+		_screenBuffer[index++] = (uint8_t)(color & 0xFF);
 	}
 #else
 	uint8_t hi, lo;
@@ -194,6 +238,8 @@ void displaylib_16_graphics ::drawFastHLine(uint16_t x, uint16_t y, uint16_t w, 
 */
 void displaylib_16_graphics ::drawCircle(int16_t centerX, int16_t centerY, int16_t radius, uint16_t color)
 {
+	if (radius < 0)
+		return;
 	// Initial decision parameter for the circle drawing algorithm
 	int16_t decisionParam = 1 - radius;
 	// Differences for circle drawing in the x and y directions
@@ -363,8 +409,10 @@ void displaylib_16_graphics::fillCircle(int16_t x0, int16_t y0, int16_t r, uint1
 	@param h height of the rectangle
 	@param color color to fill  rectangle 565 16-bit
 */
-void displaylib_16_graphics ::drawRectWH(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color)
+void displaylib_16_graphics ::drawRectWH(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color)
 {
+	if ((w <= 0) || (h <= 0))
+		return;
 	drawFastHLine(x, y, w, color);
 	drawFastHLine(x, y + h - 1, w, color);
 	drawFastVLine(x, y, h, color);
@@ -429,12 +477,14 @@ void displaylib_16_graphics ::drawLine(int16_t x0, int16_t y0, int16_t x1, int16
 	@param h height of the rectangle
 	@param color color to fill  rectangle 565 16-bit
 */
-void displaylib_16_graphics ::fillRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color)
+void displaylib_16_graphics ::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color)
 {
-	int16_t i;
-	for (i = x; i < x + w; i++)
+	int32_t skip;
+	if (!clipAxis(x, w, _width, skip) || !clipAxis(y, h, _height, skip))
+		return;
+	for (int16_t i = 0; i < h; i++)
 	{
-		drawFastVLine(i, y, h, color);
+		drawFastHLine(x, y + i, w, color);
 	}
 }
 
@@ -447,8 +497,15 @@ void displaylib_16_graphics ::fillRect(uint16_t x, uint16_t y, uint16_t w, uint1
 	@param r r: radius of the rounded edges
 	@param color color to fill  rectangle 565 16-bit
 */
-void displaylib_16_graphics ::drawRoundRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t r, uint16_t color)
+void displaylib_16_graphics ::drawRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, uint16_t color)
 {
+	if ((w <= 0) || (h <= 0))
+		return;
+	const int16_t maxRadius = ((w < h) ? w : h) / 2;
+	if (r > maxRadius)
+		r = maxRadius;
+	if (r < 0)
+		r = 0;
 	drawFastHLine(x + r, y, w - 2 * r, color);
 	drawFastHLine(x + r, y + h - 1, w - 2 * r, color);
 	drawFastVLine(x, y + r, h - 2 * r, color);
@@ -468,8 +525,15 @@ void displaylib_16_graphics ::drawRoundRect(uint16_t x, uint16_t y, uint16_t w, 
 	@param r r: radius of the rounded edges
 	@param color color to fill  rectangle 565 16-bit
 */
-void displaylib_16_graphics ::fillRoundRect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t r, uint16_t color)
+void displaylib_16_graphics ::fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, uint16_t color)
 {
+	if ((w <= 0) || (h <= 0))
+		return;
+	const int16_t maxRadius = ((w < h) ? w : h) / 2;
+	if (r > maxRadius)
+		r = maxRadius;
+	if (r < 0)
+		r = 0;
 	fillRect(x + r, y, w - 2 * r, h, color);
 	fillCircleHelper(x + w - r - 1, y + r, r, 1, h - 2 * r - 1, color);
 	fillCircleHelper(x + r, y + r, r, 2, h - 2 * r - 1, color);
@@ -598,18 +662,20 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeChar(int16_t x, int16_t y, ch
 {
 
 	// 1. Check for screen out of  bounds
-	if ((x >= _width) ||				// Clip right
-		(y >= _height) ||				// Clip bottom
-		((x + _Font_X_Size + 1) < 0) || // Clip left
-		((y + _Font_Y_Size) < 0))		// Clip top
+	if ((x >= _width) ||			 // Clip right
+		(y >= _height) ||			 // Clip bottom
+		((x + _Font_X_Size) <= 0) || // Clip left
+		((y + _Font_Y_Size) <= 0))	 // Clip top
 	{
-		printf("Error 1: writeChar : Co-ordinates out of bounds\n");
+		if (DisLib16::isDebugMode())
+			printf("Error 1: writeChar : Co-ordinates out of bounds\n");
 		return DisLib16::CharScreenBounds;
 	}
 	// 2. Check for character out of font range bounds
 	if (value < _FontOffset || value >= (_FontOffset + _FontNumChars + 1))
 	{
-		printf("Error 2: writeChar : Character out of Font bounds %c : %u  <--> %u \n", value, _FontOffset, (unsigned int)(_FontOffset + _FontNumChars));
+		if (DisLib16::isDebugMode())
+			printf("Error 2: writeChar : Character out of Font bounds %c : %u  <--> %u \n", value, _FontOffset, (unsigned int)(_FontOffset + _FontNumChars));
 		return DisLib16::CharFontASCIIRange;
 	}
 
@@ -628,7 +694,13 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeChar(int16_t x, int16_t y, ch
 	// Locate font bitmap
 	uint16_t fontIndex = ((value - _FontOffset) * ((_Font_X_Size * _Font_Y_Size) / 8)) + 4;
 
-	if (_textCharPixelOrBuffer)
+	bool pixelMode = _textCharPixelOrBuffer;
+#ifndef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
+	// The address window can not be partly off screen, drawPixel clips instead
+	if ((x < 0) || (y < 0) || (x + _Font_X_Size > _width) || (y + _Font_Y_Size > _height))
+		pixelMode = true;
+#endif
+	if (pixelMode)
 	{
 		// Pixel-by-pixel drawing mode
 		for (int16_t cy = 0; cy < _Font_Y_Size; cy++)
@@ -690,11 +762,12 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeChar(int16_t x, int16_t y, ch
 	@return Will return
 		-# DisLib16::Success Success
 		-# DisLib16::CharArrayNullptr  String pText Array invalid pointer object
-		-# Failure code from  writeChar method upstream
+		-# Failure code from  writeChar method upstream, the rest of the text is still drawn
+	@note Characters that are off screen are skipped. A newline continues at the starting x.
+		If text wrap is on, text that reaches the right edge continues at x = 0.
  */
 DisLib16::Ret_Codes_e displaylib_16_graphics::writeCharString(int16_t x, int16_t y, const char *pText)
 {
-	uint8_t count = 0;
 	uint8_t MaxLength = 0;
 	// Check for null pointer
 	if (pText == nullptr)
@@ -702,25 +775,38 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeCharString(int16_t x, int16_t
 		fprintf(stderr, "Error: writeCharString16 1 :String array is not valid pointer");
 		return DisLib16::CharArrayNullptr;
 	}
-	DisLib16::Ret_Codes_e DrawCharReturnCode;
-	while (*pText != '\0')
+	DisLib16::Ret_Codes_e returnCode = DisLib16::Success;
+	int32_t charX = x;
+	int32_t charY = y;
+	for (; *pText != '\0'; pText++)
 	{
-		// check if text has reached end of screen
-		if ((x + (count * _Font_X_Size)) > _width - _Font_X_Size)
-		{
-			y = y + _Font_Y_Size;
-			x = 0;
-			count = 0;
-		}
-		DrawCharReturnCode = writeChar(x + (count * (_Font_X_Size)), y, *pText++);
-		if (DrawCharReturnCode != DisLib16::Success)
-			return DrawCharReturnCode;
-		count++;
-		MaxLength++;
-		if (MaxLength >= 250)
+		if (++MaxLength > 250)
 			break; // 2nd way out of loop, safety check
+		if (*pText == '\r')
+			continue;
+		if (*pText == '\n')
+		{
+			charY += _Font_Y_Size;
+			charX = x;
+			continue;
+		}
+		// check if text has reached end of screen
+		if (_textwrap && (charX > _width - _Font_X_Size))
+		{
+			charY += _Font_Y_Size;
+			charX = 0;
+		}
+		if (charY >= _height)
+			break; // the rest is below the screen
+		if ((charX < _width) && (charX + _Font_X_Size > 0) && (charY + _Font_Y_Size > 0))
+		{
+			DisLib16::Ret_Codes_e charCode = writeChar(charX, charY, *pText);
+			if (returnCode == DisLib16::Success)
+				returnCode = charCode;
+		}
+		charX += _Font_X_Size;
 	}
-	return DisLib16::Success;
+	return returnCode;
 }
 
 /*!
@@ -782,9 +868,8 @@ size_t displaylib_16_graphics::write(uint8_t character)
 */
 DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color, uint16_t bgcolor, const std::span<const uint8_t> bitmap)
 {
-	int16_t byteWidth = (w + 7) / 8;
-	uint8_t byte = 0;
-
+	const int32_t byteWidth = (w + 7) / 8;
+	int32_t srcX, srcY; // first visible column and row of the bitmap
 
 	if (bitmap.empty()) //  Check for empty bitmap
 	{
@@ -796,16 +881,20 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap(int16_t x, int16_t y, i
 		printf("Error: drawBitmap 2 : Horizontal Bitmap size is incorrect: %i : Width must be divisible by 8 \n", w);
 		return DisLib16::BitmapHorizontalSize;
 	}
-	if ((x >= _width) || (y >= _height)) // Check bounds
+	if ((w <= 0) || (h <= 0) || (bitmap.size() < static_cast<size_t>(byteWidth) * h)) // check bitmap has enough data
 	{
-		printf("Error: drawBitmap 3: Out of screen bounds, check x & y\n");
-		return DisLib16::BitmapScreenBounds;
+		printf("Error: drawBitmap 3: Bitmap size is incorrect\n");
+		return DisLib16::BitmapSize;
 	}
+	if (!clipAxis(x, w, _width, srcX) || !clipAxis(y, h, _height, srcY)) // Check bounds
+		return bitmapOffScreen("drawBitmap");
 
-	if ((x + w - 1) >= _width)
-		w = _width - x;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
+	// Is the pixel at a visible column and row set in the bitmap
+	auto isPixelSet = [&](int32_t column, int32_t row)
+	{
+		column += srcX;
+		return (bitmap[(srcY + row) * byteWidth + column / 8] & (0x80 >> (column & 7))) != 0;
+	};
 #ifndef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 	uint16_t mycolor;
 	// Buffer for one row of pixels (16-bit per pixel split into bytes)
@@ -816,11 +905,7 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap(int16_t x, int16_t y, i
 		// Process one row of pixels
 		for (int16_t i = 0; i < w; i++)
 		{
-			if (i & 7)
-				byte <<= 1;
-			else
-				byte = bitmap[j * byteWidth + i / 8];
-			mycolor = (byte & 0x80) ? color : bgcolor;
+			mycolor = isPixelSet(i, j) ? color : bgcolor;
 			rowBuffer[2 * i] = mycolor >> 8;
 			rowBuffer[2 * i + 1] = mycolor & 0xFF;
 		}
@@ -832,11 +917,7 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap(int16_t x, int16_t y, i
 	{
 		for (int16_t i = 0; i < w; i++)
 		{
-			if (i & 7)
-				byte <<= 1;
-			else
-				byte = bitmap[j * byteWidth + i / 8];
-			drawPixel(x + i, y, (byte & 0x80) ? color : bgcolor);
+			drawPixel(x + i, y, isPixelSet(i, j) ? color : bgcolor);
 		}
 	}
 #endif
@@ -860,66 +941,50 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap(int16_t x, int16_t y, i
 	@note 	If dislib16_ADVANCED_SCREEN_BUFFER_ENABLE is defined then the function 
 			will write to screen Buffer instead of VRAM.
 */
-DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap4Data(uint16_t x, uint16_t y, const std::span<const uint8_t> bitmap, uint16_t w, uint16_t h)
+DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap4Data(int16_t x, int16_t y, const std::span<const uint8_t> bitmap, int16_t w, int16_t h)
 {
+	const int32_t bytesPerRow = (w + 1) / 2;
+	int32_t srcX, srcY; // first visible column and row of the bitmap
 	if (bitmap.empty()) // 1. Check for empty bitmap
 	{
 		printf("Error drawBitmap4 1: Bitmap array is empty\r\n");
 		return DisLib16::BitmapDataEmpty;
 	}
-	if ((x >= _width) || (y >= _height)) // 2. Check bounds
+	// 2. Ensure bitmap has enough data, every row starts at a new byte
+	if ((w <= 0) || (h <= 0) || (bitmap.size() < static_cast<size_t>(bytesPerRow) * h))
 	{
-		printf("Error drawBitmap4 2: Out of screen bounds\r\n");
-		return DisLib16::BitmapScreenBounds;
-	}
-	if (bitmap.size() < (static_cast<uint32_t>(w) * h + 1) / 2) // Ensure bitmap has enough data
-	{
-		printf("Error drawBitmap4 3: Bitmap size too small\r\n");
+		printf("Error drawBitmap4 2: Bitmap size too small\r\n");
 		return DisLib16::BitmapSize;
 	}
-	if ((x + w - 1) >= _width)
-		w = _width - x;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
+	if (!clipAxis(x, w, _width, srcX) || !clipAxis(y, h, _height, srcY)) // 3. Check bounds
+		return bitmapOffScreen("drawBitmap4");
 
-	const uint16_t bytesPerRow = (w + 1) / 2;
+	// Color of the pixel at a visible column and row
+	auto pixelColor = [&](int32_t column, int32_t row)
+	{
+		column += srcX;
+		const uint8_t byte = bitmap[(srcY + row) * bytesPerRow + column / 2];
+		return convert4bitTo16bit((column & 1) ? (byte & 0x0F) : (byte >> 4)); // high nibble = left pixel
+	};
 #ifndef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 	uint8_t rowBuffer[w * 2]; // Allocate space for 16-bit per pixel row buffer
-	for (uint16_t j = 0; j < h; ++j)
+	for (int16_t j = 0; j < h; ++j)
 	{
-		uint16_t col = 0;
-		// lambda to process packing of row buffer 
-		auto write_pixel = [&](uint8_t nibble)
+		for (int16_t i = 0; i < w; ++i)
 		{
-			if (col >= w) return;  // guard for odd widths / padding nibble
-			uint16_t color       = convert4bitTo16bit(nibble);
-			rowBuffer[2 * col]   = color >> 8;
-			rowBuffer[2 * col + 1] = color & 0xFF;
-			++col;
-		};
-		for (const auto byte : bitmap.subspan(j * bytesPerRow , bytesPerRow ))
-		{
-			write_pixel((byte >> 4) & 0x0F);  // high nibble = left pixel
-			write_pixel( byte       & 0x0F);  // low nibble  = right pixel
+			const uint16_t color = pixelColor(i, j);
+			rowBuffer[2 * i] = color >> 8;
+			rowBuffer[2 * i + 1] = color & 0xFF;
 		}
 		setAddrWindow(x, y + j, x + w - 1, y + j);
 		spiWriteDataBuffer(rowBuffer, w * 2);
 	}
 #else
-	for (uint16_t j = 0; j < h; ++j)
+	for (int16_t j = 0; j < h; ++j)
 	{
-		uint16_t col = 0;
-		// lambda to process draw pixel converted byte by byte
-		auto draw_pixel = [&](uint8_t nibble)
+		for (int16_t i = 0; i < w; ++i)
 		{
-			if (col >= w) return;  // guard for odd widths / padding nibble
-			drawPixel(x + col, y + j, convert4bitTo16bit(nibble));
-			++col;
-		};
-		for (const auto byte : bitmap.subspan(j * bytesPerRow, bytesPerRow))
-		{
-			draw_pixel((byte >> 4) & 0x0F);  // high nibble = left pixel
-			draw_pixel( byte       & 0x0F);  // low nibble  = right pixel
+			drawPixel(x + i, y + j, pixelColor(i, j));
 		}
 	}
 #endif
@@ -943,55 +1008,48 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap4Data(uint16_t x, uint16
 	@note 	If dislib16_ADVANCED_SCREEN_BUFFER_ENABLE is defined then the function 
 			will write to screen Buffer instead of VRAM.
 */
-DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap8Data(uint16_t x, uint16_t y, const std::span<const uint8_t> bitmap, uint16_t w, uint16_t h)
+DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap8Data(int16_t x, int16_t y, const std::span<const uint8_t> bitmap, int16_t w, int16_t h)
 {
+	const int32_t srcWidth = w;
+	int32_t srcX, srcY; // first visible column and row of the bitmap
 	if (bitmap.empty()) // 1. Check for empty bitmap
 	{
 		printf("Error drawBitmap8 1: Bitmap array is empty\r\n");
 		return DisLib16::BitmapDataEmpty;
 	}
-	if ((x >= _width) || (y >= _height)) // 2. Check bounds
+	if ((w <= 0) || (h <= 0) || (bitmap.size() < static_cast<size_t>(w) * h)) // 2. Ensure bitmap has enough data
 	{
-		printf("Error drawBitmap8 2: Out of screen bounds\r\n");
-		return DisLib16::BitmapScreenBounds;
-	}
-	if (bitmap.size() < w * h) // Ensure bitmap has enough data
-	{
-		printf("Error drawBitmap8 3: Bitmap size too small\r\n");
+		printf("Error drawBitmap8 2: Bitmap size too small\r\n");
 		return DisLib16::BitmapSize;
 	}
-	if ((x + w - 1) >= _width)
-		w = _width - x;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
+	if (!clipAxis(x, w, _width, srcX) || !clipAxis(y, h, _height, srcY)) // 3. Check bounds
+		return bitmapOffScreen("drawBitmap8");
 
-	// Create an iterator to traverse the bitmap
-	auto bitmapIter = bitmap.begin();
 #ifndef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
 	uint8_t rowBuffer[w * 2]; // Allocate space for 16-bit per pixel row buffer
-	uint16_t j = 0;
 	uint16_t color;
 	// Process bitmap data row-by-row
-	for (j = 0; j < h; j++)
+	for (int16_t j = 0; j < h; j++)
 	{
+		const uint8_t *source = bitmap.data() + (srcY + j) * srcWidth + srcX;
 		// Convert 8-bit colors to 16-bit RGB565
-		for (uint16_t i = 0; i < w; i++)
+		for (int16_t i = 0; i < w; i++)
 		{
-			color = convert8bitTo16bit(*bitmapIter);
+			color = convert8bitTo16bit(*source++);
 			rowBuffer[2 * i] = color >> 8;
 			rowBuffer[2 * i + 1] = color & 0xFF;
-			++bitmapIter;
 		}
 		setAddrWindow(x, y + j, x + w - 1, y + j);
 		spiWriteDataBuffer(rowBuffer, w * 2);
 	}
 #else
 	uint16_t color;
-	for (uint16_t j = 0; j < h; j++)
+	for (int16_t j = 0; j < h; j++)
 	{
-		for (uint16_t i = 0; i < w; i++)
+		const uint8_t *source = bitmap.data() + (srcY + j) * srcWidth + srcX;
+		for (int16_t i = 0; i < w; i++)
 		{
-			color = convert8bitTo16bit(*bitmapIter++);
+			color = convert8bitTo16bit(*source++);
 			drawPixel(x + i, y + j, color);
 			//drawPixel(x + i, y + h - 1 - j, color);
 		}
@@ -1015,51 +1073,42 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap8Data(uint16_t x, uint16
 	@note 	If dislib16_ADVANCED_SCREEN_BUFFER_ENABLE is defined then the function 
 			will write to screen Buffer instead of VRAM.
 */
-DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap16Data(uint16_t x, uint16_t y, const std::span<const uint8_t> bitmap, uint16_t w, uint16_t h)
+DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap16Data(int16_t x, int16_t y, const std::span<const uint8_t> bitmap, int16_t w, int16_t h)
 {
+	const int32_t srcWidth = w;
+	int32_t srcX, srcY; // first visible column and row of the bitmap
 	if (bitmap.empty()) // 1. Check for empty bitmap
 	{
 		printf("Error drawBitmap16 1: Bitmap array is empty\r\n");
 		return DisLib16::BitmapDataEmpty;
 	}
-	if ((x >= _width) || (y >= _height)) // Check bounds
+	if ((w <= 0) || (h <= 0) || (bitmap.size() < static_cast<size_t>(w) * h * 2)) // Ensure bitmap has enough data
 	{
-		printf("Error drawBitmap16 2: Out of screen bounds\r\n");
-		return DisLib16::BitmapScreenBounds;
-	}
-	if (bitmap.size() < w * h * 2) // Ensure bitmap has enough data
-	{
-		printf("Error drawBitmap16 3: Bitmap size too small\r\n");
+		printf("Error drawBitmap16 2: Bitmap size too small\r\n");
 		return DisLib16::BitmapSize;
 	}
-	if ((x + w - 1) >= _width)
-		w = _width - x;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
-	
+	if (!clipAxis(x, w, _width, srcX) || !clipAxis(y, h, _height, srcY)) // Check bounds
+		return bitmapOffScreen("drawBitmap16");
 
 #ifndef dislib16_ADVANCED_SCREEN_BUFFER_ENABLE
-	// Create a non-const span to manipulate bitmap
-	std::span<const uint8_t> bitmapIter = bitmap;
 	// Process bitmap data row-by-row
-	for (uint16_t j = 0; j < h; j++)
+	for (int16_t j = 0; j < h; j++)
 	{
+		const uint8_t *source = bitmap.data() + ((srcY + j) * srcWidth + srcX) * 2;
 		setAddrWindow(x, y + j, x + w - 1, y + j); // Set the window for the current row
 		// Pass the raw pointer to spiWriteDataBuffer
-		spiWriteDataBuffer(const_cast<uint8_t *>(bitmapIter.data()), w * sizeof(uint16_t));
-		// Move to the next row in the bitmap
-		bitmapIter = bitmapIter.subspan(w * sizeof(uint16_t));
+		spiWriteDataBuffer(const_cast<uint8_t *>(source), w * sizeof(uint16_t));
 	}
 #else
-	auto bitmapIter = bitmap.begin(); 	
 	uint16_t color;
-	for(uint16_t j = 0; j < h; j++)
+	for (int16_t j = 0; j < h; j++)
 	{
-		for(uint16_t i = 0; i < w; i ++)
+		const uint8_t *source = bitmap.data() + ((srcY + j) * srcWidth + srcX) * 2;
+		for (int16_t i = 0; i < w; i++)
 		{
 			// Extract the 16-bit color from two consecutive bytes
-			color = (*bitmapIter << 8) | *(bitmapIter + 1);
-			bitmapIter += 2;
+			color = (source[0] << 8) | source[1];
+			source += 2;
 			drawPixel(x + i, y + j, color);
 		}
 	}
@@ -1083,39 +1132,31 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawBitmap16Data(uint16_t x, uint1
 			-# DisLib16::BitmapScreenBounds if the coordinates are out of screen bounds.
 			-# DisLib16::BitmapSize if bitmap is too small.
 */
-DisLib16::Ret_Codes_e displaylib_16_graphics::drawSpriteData(uint16_t x, uint16_t y, const std::span<const uint8_t> bitmap, uint16_t w, uint16_t h, uint16_t backgroundColor, bool printBg)
+DisLib16::Ret_Codes_e displaylib_16_graphics::drawSpriteData(int16_t x, int16_t y, const std::span<const uint8_t> bitmap, int16_t w, int16_t h, uint16_t backgroundColor, bool printBg)
 {
+	const int32_t srcWidth = w;
+	int32_t srcX, srcY; // first visible column and row of the sprite
 	if (bitmap.empty())
 	{
 		printf("Error drawSprite 1: Sprite array is nullptr\r\n");
 		return DisLib16::BitmapDataEmpty;
 	}
-	if ((x >= _width) || (y >= _height))
+	if ((w <= 0) || (h <= 0) || (bitmap.size() < static_cast<size_t>(w) * h * 2)) // Ensure bitmap has enough data
 	{
-		printf("Error drawSprite 2: Sprite out of screen bounds\r\n");
-		return DisLib16::BitmapScreenBounds;
-	}
-	if (bitmap.size() < w * h * 2) // Ensure bitmap has enough data
-	{
-		printf("Error drawSprite 3: Bitmap size too small\r\n");
+		printf("Error drawSprite 2: Bitmap size too small\r\n");
 		return DisLib16::BitmapSize;
 	}
-	if ((x + w - 1) >= _width)
-		w = _width - x;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
-	// Create an iterator to traverse the bitmap
-	auto bitmapIter = bitmap.begin();
-	uint16_t i, j;
+	if (!clipAxis(x, w, _width, srcX) || !clipAxis(y, h, _height, srcY))
+		return bitmapOffScreen("drawSprite");
 	uint16_t colour;
-	for (j = 0; j < h; j++)
+	for (int16_t j = 0; j < h; j++)
 	{
-		for (i = 0; i < w; i++)
+		const uint8_t *source = bitmap.data() + ((srcY + j) * srcWidth + srcX) * 2;
+		for (int16_t i = 0; i < w; i++)
 		{
 			// Extract the 16-bit color from two consecutive bytes
-			colour = (*bitmapIter << 8) | *(bitmapIter + 1);
-			// Move the iterator forward by 2
-			bitmapIter += 2;
+			colour = (source[0] << 8) | source[1];
+			source += 2;
 			if (printBg == false)
 			{
 				if (colour != backgroundColor)
@@ -1383,9 +1424,9 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawPolygon(int16_t x, int16_t y, 
 	// Convert degrees to radians
 	const float degreesToRadians = std::numbers::pi / 180.0;
 	const float angleBetweenPoints = 360.0 / sides;
-	// Dynamic arrays for polygon vertices and intersections
-	std::vector<int16_t> vx(sides), vy(sides); // Dynamic size based on sides
-	std::vector<int16_t> intersectX(sides);	   // Maximum sides intersections
+	// Polygon vertices and intersections, sides is 12 at most
+	std::array<int16_t, 12> vx{}, vy{};
+	std::array<int16_t, 12> intersectX{};
 	// Calculate polygon vertex positions
 	for (uint8_t i = 0; i < sides; i++)
 	{
@@ -1472,20 +1513,11 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawPolygon(int16_t x, int16_t y, 
 DisLib16::Ret_Codes_e displaylib_16_graphics::drawDotGrid(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t DotGridGap, uint16_t color)
 {
 	// User input handling
-	if ((x >= _width) || (y >= _height))
-	{
-		fprintf(stderr, "Error: drawDotGrid: Out of screen bounds\n");
-		return DisLib16::ShapeScreenBounds;
-	}
 	if (DotGridGap < 2 || DotGridGap > 20)
 	{
 		printf("Warning : drawDotGrid: Invalid Dot Gap value(2-20) , setting to 2\n");
 		DotGridGap = 2;
 	}
-	if ((x + w - 1) >= _width)
-		w = _width - x;
-	if ((y + h - 1) >= _height)
-		h = _height - y;
 	// Swap coordinates if the width or height are smaller than the starting point
 	if (w < x)
 	{
@@ -1501,6 +1533,17 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::drawDotGrid(int16_t x, int16_t y, 
 		h = y;
 		y = dotGapHeight;
 	}
+	if ((x >= _width) || (y >= _height) || (w < 0) || (h < 0))
+	{
+		if (DisLib16::isDebugMode())
+			fprintf(stderr, "Error: drawDotGrid: Out of screen bounds\n");
+		return DisLib16::ShapeScreenBounds;
+	}
+	// w and h are the right and bottom edge, not a size
+	if (w >= _width)
+		w = _width - 1;
+	if (h >= _height)
+		h = _height - 1;
 
 	// Draw the grid of pixels
 	for (int16_t row = y; row <= h; row += DotGridGap)
@@ -1543,9 +1586,10 @@ void displaylib_16_graphics::drawLineAngle(int16_t x, int16_t y, int angle, uint
 	}
 	else
 	{
-		if (start - length < 2)
+		if (length < 2)
 		{
-			drawPixel(x, y, color);
+			drawPixel(static_cast<int16_t>(x + start * cosineFromDegrees(angle + offset)),
+					  static_cast<int16_t>(y + start * sineFromDegrees(angle + offset)), color);
 		}
 		else
 		{
@@ -1629,6 +1673,8 @@ void displaylib_16_graphics::fillQuadrilateral(int16_t x0, int16_t y0, int16_t x
  */
 void displaylib_16_graphics::drawEllipse(int16_t cx, int16_t cy, int16_t semiMajorAxis, int16_t semiMinorAxis, bool fill, uint16_t color)
 {
+	if ((semiMajorAxis <= 0) || (semiMinorAxis <= 0))
+		return; // the loops below would not end if both are 0
 	int16_t x, y;
 	// int16_t twiceMajorAxisSquared, twiceMinorAxisSquared; //stores 2 * (a*a) &  2 * (b*b)
 	int32_t stopXThreshold, stopYThreshold; // ndicates when iteration stops in X & Y direction.
@@ -1740,7 +1786,7 @@ void displaylib_16_graphics::ellipseHelper(uint16_t cx, uint16_t cy, uint16_t x,
 	@param end End angle of arc
 	@param color The color of the arc.
 */
-void displaylib_16_graphics::drawArcHelper(uint16_t centerX, uint16_t centerY, uint16_t radius, uint16_t thickness, float start, float end, uint16_t color)
+void displaylib_16_graphics::drawArcHelper(int16_t centerX, int16_t centerY, uint16_t radius, uint16_t thickness, float start, float end, uint16_t color)
 {
 	// Convert arc angles to degrees from the normalized input range
 	float startAngle = (start / _arcAngleMax) * 360;
@@ -1767,7 +1813,7 @@ void displaylib_16_graphics::drawArcHelper(uint16_t centerX, uint16_t centerY, u
 		float sinEnd   = sineFromDegrees(endAngle);
 
 		// Determine the bounding box of the arc
-		int16_t minX = 65535,  maxX = -32767;
+		int16_t minX = 32767,  maxX = -32767;
 		int16_t minY = 32767,  maxY = -32767;
 
 		float outerRadius = radius;
@@ -1811,8 +1857,8 @@ void displaylib_16_graphics::drawArcHelper(uint16_t centerX, uint16_t centerY, u
 		float endSlope   = (float)cosEnd   / (float)sinEnd;
 		if (endAngle == 360) endSlope = -1000000;
 
-		int16_t innerRadiusSquared = (radius - thickness) * (radius - thickness);
-		int16_t outerRadiusSquared = radius * radius;
+		int32_t innerRadiusSquared = (radius - thickness) * (radius - thickness);
+		int32_t outerRadiusSquared = radius * radius;
 
 		// Scan through bounding box to determine which pixels to fill
 		for (int16_t x = minX; x <= maxX; x++)
@@ -1827,8 +1873,8 @@ void displaylib_16_graphics::drawArcHelper(uint16_t centerX, uint16_t centerY, u
 
 			for (int16_t y = minY; y <= maxY; y++)
 			{
-				int16_t xSquared = x * x;
-				int16_t ySquared = y * y;
+				int32_t xSquared = x * x;
+				int32_t ySquared = y * y;
 
 				if (
 					(xSquared + ySquared < outerRadiusSquared && xSquared + ySquared >= innerRadiusSquared) &&
@@ -1924,12 +1970,14 @@ void displaylib_16_graphics::drawArcHelper(uint16_t centerX, uint16_t centerY, u
 		trigonometric boundary checks and slopes for accurate rendering.
 		For more information, see: https://en.wikipedia.org/wiki/Midpoint_circle_algorithm
  */
-void displaylib_16_graphics::drawArc(uint16_t cx, uint16_t cy, uint16_t radius, uint16_t thickness, float startAngle, float endAngle, uint16_t color)
+void displaylib_16_graphics::drawArc(int16_t cx, int16_t cy, uint16_t radius, uint16_t thickness, float startAngle, float endAngle, uint16_t color)
 {
 	if (radius == 0)
 		radius = 1;
 	if (thickness == 0)
 		thickness = 1;
+	if (thickness > radius)
+		thickness = radius;
 	// Check if the arc should be a full circle (0 to 360 degrees)
 	if (startAngle == 0 && endAngle == _arcAngleMax)
 	{
@@ -2115,7 +2163,7 @@ DisLib16::Ret_Codes_e displaylib_16_graphics::writeBuffer(uint8_t bufferMode )
 #endif
 	if (bufferMode == 0){
 		//  write the entire buffer at once, default mode
-		setAddrWindow(0, 0, _width-1 , _height);
+		setAddrWindow(0, 0, _width - 1, _height - 1);
 #ifdef dislib16_ADVANCED_SCREEN_DOUBLE_BUFFER_ENABLE
 		if (_hardwareSPI && _dmaChannel >= 0)
 		{
